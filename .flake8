@@ -1,8 +1,12 @@
 [flake8]
-max-line-length = 120
+max-line-length = 100
 exclude =
     .git,
     __pycache__,
-    */migrations/*,
     .venv,
-    venv
+    venv,
+    build,
+    dist,
+    */migrations/*,
+    check_db.py,
+    dump_project.py
