@@ -42,8 +42,9 @@ cp .env.template .env
 
 ### 3. Поднимите PostgreSQL и Redis
 
-> **Важно:** В проекте используется порт PostgreSQL **5433**, чтобы избежать конфликта с другими локальными 
-> базами данных (порт 5432 может быть занят). Убедитесь, что в вашем `.env` установлено `POSTGRES_PORT=5433`.
+> **Важно:** Проект настроен на использование порта PostgreSQL **5433** 
+> (чтобы не конфликтовать с другими локальными БД). Убедитесь, что в вашем `.env` установлено `POSTGRES_PORT=5433`, 
+> а в `docker-compose.yml` проброшен порт `"5433:5432"`.
 
 ```bash
 docker compose up -d db redis
@@ -142,6 +143,15 @@ celery -A config beat -l info
 Текст напоминания формируется в `telegram_bot.services.format_reminder`, отправка — через
 `send_message` (временные ошибки Telegram вызывают повтор задачи через `autoretry_for`).
 
+### 💡 Почему используется Polling, а не Webhook?
+В текущей реализации выбран метод **Polling** (`dispatcher.start_polling`), так как это идеальное решение для локальной 
+разработки и тестирования. Он не требует публичного IP-адреса, настройки HTTPS-сертификатов и проброса 
+портов через `ngrok`. 
+
+В **production** окружении рекомендуется перейти на **Webhook** для снижения нагрузки на сервер и более быстрой 
+доставки сообщений (требуется настроенный домен и SSL). Текущая архитектура позволяет легко заменить polling на webhook
+без переписывания бизнес-логики.
+
 ---
 
 ## 🔐 Авторизация и права
@@ -157,7 +167,8 @@ celery -A config beat -l info
 
 Настроен в `config/settings.py`:
 
-- `CORS_ALLOW_ALL_ORIGINS` — по умолчанию `True` (учебный проект), можно сузить через `CORS_ALLOWED_ORIGINS`.
+- `CORS_ALLOW_ALL_ORIGINS` — по умолчанию `False` (для production-безопасности). Разрешенные домены задаются явно через 
+`CORS_ALLOWED_ORIGINS`. Для локальной разработки можно временно включить в `.env`.
 - Авторизация идёт через заголовок `Authorization`, поэтому `CORS_ALLOW_CREDENTIALS = False`.
 
 ---
@@ -267,6 +278,14 @@ Momentum/
 ├── README.md
 └── requirements.txt
 ```
+---
+
+## 👨‍🌾 Об авторе
+
+Александр **(BUMbiro)** — студент курса **Python-разработки**.
+Проект создан в рамках курсовой работы по **Django REST Framework**.
+
+**Стек:** Django · DRF · SimpleJWT · Celery · Redis · aiogram · PostgreSQL · drf-spectacular · Pillow
 
 ---
 

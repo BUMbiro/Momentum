@@ -165,7 +165,7 @@ SPECTACULAR_SETTINGS = {
 # Авторизация идёт через заголовок Authorization, а не через cookies,
 # поэтому CORS_ALLOW_CREDENTIALS не нужен.
 # ---------------------------------------------------------------------------
-CORS_ALLOW_ALL_ORIGINS = env_bool("CORS_ALLOW_ALL_ORIGINS", default=True)
+CORS_ALLOW_ALL_ORIGINS = env_bool("CORS_ALLOW_ALL_ORIGINS", default=False)
 CORS_ALLOWED_ORIGINS = env_list(
     "CORS_ALLOWED_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000"
 )
