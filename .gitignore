@@ -35,3 +35,6 @@ Thumbs.db
 # Дамперы
 dump_project.py
 project_all.txt
+
+# Служебные скрипты проверки
+check_db.py

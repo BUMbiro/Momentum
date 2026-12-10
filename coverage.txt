@@ -1,0 +1,31 @@
+Name                                                   Stmts   Miss Branch BrPart  Cover   Missing
+--------------------------------------------------------------------------------------------------
+config\__init__.py                                         2      0      0      0   100%
+config\celery.py                                           6      0      0      0   100%
+config\settings.py                                        57      1      4      2    95%   24, 209->exit
+config\urls.py                                             8      1      2      1    80%   26
+habits\__init__.py                                         0      0      0      0   100%
+habits\admin.py                                            9      0      0      0   100%
+habits\models.py                                          39      1      2      1    95%   113
+habits\pagination.py                                       9      0      0      0   100%
+habits\permissions.py                                      4      0      0      0   100%
+habits\serializers.py                                     32      0      4      0   100%
+habits\services.py                                        19      0      6      0   100%
+habits\tasks.py                                           48      0     16      0   100%
+habits\urls.py                                             6      0      0      0   100%
+habits\validators.py                                      37      0     22      0   100%
+habits\views.py                                           42      0      2      0   100%
+telegram_bot\__init__.py                                   0      0      0      0   100%
+telegram_bot\bot.py                                       17      5      0      0    71%   26-33
+telegram_bot\management\__init__.py                        0      0      0      0   100%
+telegram_bot\management\commands\__init__.py               0      0      0      0   100%
+telegram_bot\management\commands\run_telegram_bot.py      15      0      2      0   100%
+telegram_bot\services.py                                  43      2      6      0    96%   42-46
+users\__init__.py                                          0      0      0      0   100%
+users\admin.py                                            10      0      0      0   100%
+users\models.py                                           38      1      4      0    98%   51
+users\serializers.py                                      27      0      2      0   100%
+users\urls.py                                             11      0      0      0   100%
+users\views.py                                            14      0      0      0   100%
+--------------------------------------------------------------------------------------------------
+TOTAL                                                    493     11     72      4    97%

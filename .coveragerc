@@ -1,5 +1,6 @@
 [run]
 source = .
+branch = True
 omit =
     demo_*.py
     */test_*.py
@@ -15,6 +16,7 @@ omit =
 
 [report]
 show_missing = True
+fail_under = 80
 exclude_lines =
     pragma: no cover
     if __name__ == .__main__.:

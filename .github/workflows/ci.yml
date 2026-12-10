@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master, develop]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: habits
+          POSTGRES_USER: habits
+          POSTGRES_PASSWORD: habits
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U habits -d habits"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DJANGO_SECRET_KEY: ci-only-secret-key
+      DJANGO_DEBUG: "False"
+      DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1
+      DJANGO_TIME_ZONE: Europe/Moscow
+      POSTGRES_DB: habits
+      POSTGRES_USER: habits
+      POSTGRES_PASSWORD: habits
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: "5432"
+      TELEGRAM_BOT_TOKEN: ""
+      CORS_ALLOW_ALL_ORIGINS: "True"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Lint (flake8)
+        run: flake8
+
+      - name: Check migrations are committed
+        run: python manage.py makemigrations --check --dry-run
+
+      - name: Run tests with coverage
+        run: coverage run manage.py test
+
+      - name: Coverage report (fails below 80%)
+        run: coverage report
