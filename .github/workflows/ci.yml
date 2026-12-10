@@ -35,7 +35,7 @@ jobs:
       POSTGRES_HOST: localhost
       POSTGRES_PORT: "5432"
       TELEGRAM_BOT_TOKEN: ""
-      CELERY_TASK_ALWAYS_EAGER: "False"
+      CORS_ALLOW_ALL_ORIGINS: "True"
 
     steps:
       - name: Checkout

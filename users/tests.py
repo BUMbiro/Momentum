@@ -113,6 +113,7 @@ class CorsTests(APITestCase):
         response = self.client.get("/api/habits/public/", HTTP_ORIGIN="http://localhost:3000")
         self.assertIn("access-control-allow-origin", response.headers)
 
+    @override_settings(CORS_ALLOW_ALL_ORIGINS=True)
     def test_cors_preflight_request(self):
         response = self.client.options(
             "/api/habits/",
