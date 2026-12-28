@@ -1,9 +1,18 @@
-name: CI
+name: CI/CD — Checks & Deploy
 
 on:
   push:
-    branches: [main, master, develop]
+    branches: [main, develop, feature/docker-ci-cd]
   pull_request:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  PYTHON_VERSION: "3.12"
+  IMAGE_NAME: ghcr.io/bumbiro/momentum
 
 jobs:
   test:
@@ -28,6 +37,7 @@ jobs:
       DJANGO_SECRET_KEY: ci-only-secret-key
       DJANGO_DEBUG: "False"
       DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1
+      DJANGO_CSRF_TRUSTED_ORIGINS: http://localhost,http://127.0.0.1
       DJANGO_TIME_ZONE: Europe/Moscow
       POSTGRES_DB: habits
       POSTGRES_USER: habits
@@ -38,26 +48,111 @@ jobs:
       CORS_ALLOW_ALL_ORIGINS: "True"
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup Python
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
 
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      - name: Lint (flake8)
-        run: flake8
-
       - name: Check migrations are committed
         run: python manage.py makemigrations --check --dry-run
 
       - name: Run tests with coverage
-        run: coverage run manage.py test
+        run: coverage run manage.py test --noinput
 
       - name: Coverage report (fails below 80%)
         run: coverage report
+
+  lint:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Flake8
+        run: flake8
+
+  build:
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Log in to GHCR
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main') }}
+          tags: |
+            ${{ env.IMAGE_NAME }}:latest
+            ${{ env.IMAGE_NAME }}:${{ github.sha }}
+
+  deploy:
+    needs: build
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Deploy to server via SSH
+        uses: appleboy/ssh-action@v1
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+          DEPLOY_BRANCH: ${{ github.ref_name }}
+          IMAGE_TAG: ${{ github.sha }}
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_KEY }}
+          port: 22
+          envs: ENV_FILE,GHCR_TOKEN,GHCR_USER,DEPLOY_BRANCH,IMAGE_TAG
+          script: |
+            set -e
+            cd ~
+            if [ ! -d momentum/.git ]; then
+              git clone https://github.com/BUMbiro/Momentum.git momentum
+            fi
+            cd momentum
+            git fetch origin "$DEPLOY_BRANCH"
+            git checkout -B "$DEPLOY_BRANCH" "origin/$DEPLOY_BRANCH"
+            git reset --hard "origin/$DEPLOY_BRANCH"
+
+            printf '%s\n' "$ENV_FILE" > .env
+            sed -i '/^IMAGE_TAG=/d' .env || true
+            printf '\nIMAGE_TAG=%s\n' "$IMAGE_TAG" >> .env
+            chmod 600 .env
+
+            echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+
+            docker compose pull
+            docker compose up -d --remove-orphans --no-build
+
+            for i in $(seq 1 30); do
+              if curl -fsS http://localhost/api/schema/ > /dev/null 2>&1; then
+                echo "Application is up"
+                docker compose ps
+                exit 0
+              fi
+              echo "Waiting... ($i/30)"
+              sleep 2
+            done
+            docker compose logs --tail=80
+            exit 1
