@@ -238,8 +238,9 @@ Workflow `.github/workflows/ci.yml` запускается при push в `main`
 2. **lint** — `flake8`.
 3. **build** — сборка Docker-образа; при push — публикация в
    `ghcr.io/bumbiro/momentum:latest` и `ghcr.io/bumbiro/momentum:<sha>`.
-4. **deploy** — только при push: SSH на сервер, обновление кода, запись `.env` из секрета
-   `ENV_FILE`, `docker compose pull && up -d`, health-check `http://localhost/api/schema/`.
+4. **deploy** — только при push в `develop` или `main`: SSH на сервер, обновление кода,
+   запись `.env` из секрета `ENV_FILE`, `docker compose pull && up -d --no-build`,
+   health-check `http://localhost/api/schema/`.
 
 **GitHub Secrets:**
 
@@ -330,8 +331,9 @@ JWT_REFRESH_DAYS=7
 
 ### 4. Деплой и проверка
 
-После push в ветку `feature/docker-ci-cd` (или merge в `develop`/`main`) workflow
-автоматически соберёт образ и задеплоит проект в `~/momentum` на сервере.
+После merge PR в `develop` или `main` workflow автоматически соберёт образ,
+запушит его в GHCR и задеплоит проект в `~/momentum` на сервере.
+Push в ветки `feature/*` запускает только проверки и сборку без деплоя.
 
 Проверка:
 
