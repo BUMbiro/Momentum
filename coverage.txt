@@ -2,8 +2,8 @@ Name                                                   Stmts   Miss Branch BrPar
 --------------------------------------------------------------------------------------------------
 config\__init__.py                                         2      0      0      0   100%
 config\celery.py                                           6      0      0      0   100%
-config\settings.py                                        57      1      4      2    95%   24, 209->exit
-config\urls.py                                             8      1      2      1    80%   26
+config\settings.py                                        59      1      4      2    95%   24, 221->exit
+config\urls.py                                            11      1      2      1    85%   31
 habits\__init__.py                                         0      0      0      0   100%
 habits\admin.py                                            9      0      0      0   100%
 habits\models.py                                          39      1      2      1    95%   113
@@ -28,4 +28,4 @@ users\serializers.py                                      27      0      2      
 users\urls.py                                             11      0      0      0   100%
 users\views.py                                            14      0      0      0   100%
 --------------------------------------------------------------------------------------------------
-TOTAL                                                    493     11     72      4    97%
+TOTAL                                                    498     11     72      4    97%
