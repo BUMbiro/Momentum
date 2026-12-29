@@ -4,76 +4,107 @@
 
 Бэкенд SPA-приложения **Momentum** на Django REST Framework. Идея взята из книги «Атомные привычки»:
 пользователь создаёт привычки «я буду [ДЕЙСТВИЕ] в [ВРЕМЯ] в [МЕСТО]», а бот в Telegram
-присылает напоминания. Проект включает JWT-авторизацию, пагинацию, интеграцию с Telegram и Celery.
+присылает напоминания. Проект включает JWT-авторизацию, пагинацию, интеграцию с Telegram, Celery,
+Docker Compose, Nginx и CI/CD через GitHub Actions.
 
 ---
 
 ## 🛠 Стек
 
 - **Python 3.12**, **Django 5.2.8** (LTS), **Django REST Framework 3.16.1**
-- **PostgreSQL** (через `psycopg[binary]`, порт **5433** во избежание конфликтов)
-- **Celery 5.5.3** + **Redis 5.2.1** — фоновые задачи и расписание
+- **PostgreSQL 16** (`psycopg[binary]`)
+- **Celery 5.5.3** + **Redis 7** — фоновые задачи и расписание
 - **aiogram 3.20.0** — Telegram-бот
-- **drf-spectacular 0.28.0** — документация OpenAPI 3 (Swagger UI, ReDoc)
+- **drf-spectacular 0.28.0 + sidecar** — документация OpenAPI 3 (Swagger UI, ReDoc) без внешних CDN
 - **djangorestframework-simplejwt 5.5.1** — JWT-авторизация
 - **django-cors-headers 4.7.0** — CORS
 - **Pillow 11.3.0** — аватары
-- **python-dotenv 1.1.1** — чтение `.env`
+- **Gunicorn 23.0.0** — WSGI-сервер
+- **Nginx 1.27** — reverse proxy, статика и медиа
+- **Docker / Docker Compose** — запуск всех сервисов одной командой
+- **GitHub Actions + GHCR** — CI/CD и хранение Docker-образов
 - **flake8** + **coverage** — качество кода (порог покрытия 80%)
 
 ---
 
-## 📦 Быстрый старт
+## 🐳 Быстрый старт (локально, одна команда)
 
-### 1. Установите зависимости
-
-```bash
-pip install -r requirements.txt
-```
-
-### 2. Создайте `.env`
+### 1. Подготовьте `.env`
 
 ```bash
 cp .env.template .env
 ```
 
-Заполните `DJANGO_SECRET_KEY`, параметры PostgreSQL и `TELEGRAM_BOT_TOKEN`. Полный список
-переменных — ниже.
+Заполните `DJANGO_SECRET_KEY` и `TELEGRAM_BOT_TOKEN` (реальный токен от @BotFather).
+Остальные значения по умолчанию уже настроены на Docker Compose (`POSTGRES_HOST=db`,
+`POSTGRES_PORT=5432`, `REDIS_URL=redis://redis:6379/0` и т.д.).
 
-### 3. Поднимите PostgreSQL и Redis
-
-> **Важно:** Проект настроен на использование порта PostgreSQL **5433** 
-> (чтобы не конфликтовать с другими локальными БД). Убедитесь, что в вашем `.env` установлено `POSTGRES_PORT=5433`, 
-> а в `docker-compose.yml` проброшен порт `"5433:5432"`.
+### 2. Поднимите все сервисы одной командой
 
 ```bash
-docker compose up -d db redis
+docker compose up --build -d
 ```
 
-### 4. Примените миграции и создайте администратора
+Будут запущены:
+
+| Сервис | Назначение |
+|---|---|
+| `db` | PostgreSQL 16 |
+| `redis` | Redis 7 |
+| `migrate` | миграции + `collectstatic` (одноразово) |
+| `web` | Django + Gunicorn (`:8000` внутри сети) |
+| `bot` | Telegram-бот (polling) |
+| `celery_worker` | Celery worker |
+| `celery_beat` | Celery beat (напоминания каждую минуту) |
+| `nginx` | Reverse proxy на `web:8000`, порт `80` |
+
+> Для контейнера `bot` нужен реальный `TELEGRAM_BOT_TOKEN`. Без него `bot` будет перезапускаться,
+> остальные сервисы при этом работают.
+
+### 3. Создайте администратора
 
 ```bash
+docker compose exec web python manage.py createsuperuser
+```
+
+Django спросит **email** (не username) и пароль.
+
+### 4. Проверьте работу
+
+- Swagger UI: **http://127.0.0.1/api/docs/**
+- ReDoc: **http://127.0.0.1/api/redoc/**
+- OpenAPI-схема: **http://127.0.0.1/api/schema/**
+- Админка: **http://127.0.0.1/admin/**
+
+### 5. Остановка
+
+```bash
+docker compose down
+```
+
+Данные PostgreSQL, Redis, статика и медиа хранятся в volumes `pgdata`, `redisdata`,
+`staticfiles`, `media`.
+
+---
+
+## 💻 Локальный запуск без Docker (для разработки)
+
+Если нужно запускать Django/Celery напрямую из `.venv`:
+
+1. В `.env` укажите `POSTGRES_HOST=localhost`, `POSTGRES_PORT=5433`,
+   `REDIS_URL=redis://localhost:6379/0`, `CELERY_BROKER_URL=redis://localhost:6379/0`,
+   `CELERY_RESULT_BACKEND=redis://localhost:6379/1`.
+2. Поднимите только БД и Redis (порты нужно пробросить в compose или использовать локальные сервисы).
+3. Выполните:
+
+```bash
+pip install -r requirements.txt
 python manage.py migrate
-python manage.py createsuperuser
-```
-
-### 5. Запустите процессы (каждый в отдельном терминале)
-
-```bash
-# API
 python manage.py runserver
-
-# Telegram-бот (polling)
 python manage.py run_telegram_bot
-
-# Воркер Celery (на Windows обязателен пул solo)
-celery -A config worker -l info --pool=solo
-
-# Планировщик celery-beat
+celery -A config worker -l info
 celery -A config beat -l info
 ```
-
-- Документация API: **http://127.0.0.1:8000/api/docs/** (Swagger) и **http://127.0.0.1:8000/api/redoc/**.
 
 ---
 
@@ -81,109 +112,89 @@ celery -A config beat -l info
 
 **Пользователи (User)**
 - Кастомная модель (`AbstractBaseUser`): авторизация по `email`.
-- Доп. поля: `first_name`, `avatar` (ImageField), `is_active`, `is_staff`, `date_joined`.
+- Доп. поля: `first_name`, `avatar`, `is_active`, `is_staff`, `date_joined`.
 
 **Привычки (Habit)**
-- `user` (FK → User), `place` (место), `time` (время), `action` (действие).
-- `is_pleasant` (приятная), `linked_habit` (FK → Habit, связь с приятной привычкой).
-- `periodicity` (1–7 дней), `reward` (вознаграждение), `duration` (1–120 сек).
-- `is_public` (публичность), `telegram_chat_id` (для бота).
-- `last_completed` (отметка выполнения), `last_notified_at` (служебное поле для Celery).
-- **Защита на уровне БД**: `CheckConstraint` на `duration` и `periodicity`, уникальные индексы.
+- `user`, `place`, `time`, `action`.
+- `is_pleasant`, `linked_habit`, `periodicity` (1–7), `reward`, `duration` (1–120).
+- `is_public`, `telegram_chat_id`, `last_completed`, `last_notified_at`.
+- Ограничения на уровне БД: `CheckConstraint` на `duration` и `periodicity`.
 
 ---
+
 ## 🔗 Эндпоинты
 
 | Метод | URL | Описание | Доступ |
 |---|---|---|---|
-| `POST` | `/api/users/register/` | Регистрация (email + пароль + подтверждение) | Все |
-| `POST` | `/api/token/` | Получение JWT по `email` и `password` | Все |
-| `POST` | `/api/token/refresh/` | Обновление `access`-токена | Все |
+| `POST` | `/api/users/register/` | Регистрация | Все |
+| `POST` | `/api/token/` | JWT по email + password | Все |
+| `POST` | `/api/token/refresh/` | Обновление access | Все |
 | `GET, PATCH` | `/api/users/me/` | Профиль текущего пользователя | Владелец |
-| `GET, POST` | `/api/habits/` | Список своих привычек (пагинация) + создание | Владелец |
-| `GET, PUT, PATCH, DELETE` | `/api/habits/{id}/` | Чтение, редактирование, удаление | Владелец |
+| `GET, POST` | `/api/habits/` | Свои привычки + создание | Владелец |
+| `GET, PUT, PATCH, DELETE` | `/api/habits/{id}/` | Чтение/редактирование/удаление | Владелец |
 | `POST` | `/api/habits/{id}/complete/` | Отметка выполнения | Владелец |
-| `GET` | `/api/habits/public/` | Публичные привычки, только чтение | Все |
+| `GET` | `/api/habits/public/` | Публичные привычки (только чтение) | Все |
 
-**Пагинация:** параметры `limit` и `offset`. По умолчанию 5 элементов, максимум 50.
-Ответ: `count`, `limit`, `offset`, `next`, `previous`, `results`.
-
-**Авторизация:** заголовок `Authorization: Bearer <access>`.
+**Пагинация:** `?limit=N&offset=M` (по умолчанию 5, максимум 50).
 
 ---
 
 ## ✅ Правила привычек (валидаторы)
 
-- Нельзя одновременно указывать **связанную привычку** и **вознаграждение**.
-- Время на выполнение — **от 1 до 120 секунд**.
-- Связанная привычка должна быть **приятной** и принадлежать **тому же пользователю**.
+- Нельзя одновременно указывать связанную привычку и вознаграждение.
+- Время выполнения — от 1 до 120 секунд.
+- Связанная привычка должна быть приятной и принадлежать тому же пользователю.
 - У приятной привычки нет вознаграждения и связанной привычки.
-- Периодичность — **от 1 до 7 дней**: привычку нельзя выполнять реже раза в неделю.
-- Нельзя не выполнять привычку **дольше 7 дней** (контролируется через `is_overdue`).
+- Периодичность — от 1 до 7 дней.
+- Нельзя не выполнять привычку дольше 7 дней (`is_overdue`).
 
-Валидаторы реализованы в `habits/validators.py` и вызываются на трёх уровнях: модель (`clean`),
-сериализатор API и админка.
+Валидаторы в `habits/validators.py`, вызываются в модели (`clean`), сериализаторе и админке.
 
 ---
 
 ## 📬 Напоминания в Telegram
 
-1. Напишите боту `/start` — он покажет ваш `chat_id`.
+1. Напишите боту `/start` — он покажет `chat_id`.
 2. Укажите `chat_id` в поле `telegram_chat_id` привычки.
-3. При создании или изменении привычки ставится **отложенная задача Celery** на ближайшее время `time`.
-4. **Celery Beat** каждую минуту проверяет привычки; повтор напоминания — не чаще, чем раз в `periodicity` дней.
-
-### Задачи Celery
+3. При создании/изменении привычки ставится отложенная задача Celery.
+4. Celery Beat каждую минуту проверяет привычки и ставит отправку при наступлении времени.
 
 | Задача | Что делает |
 |---|---|
-| `habits.tasks.send_habit_reminder` | Отправляет напоминание по `eta`. Защита от дублей: `select_for_update`, проверка `stale`/`not_due`, сброс `chat_id` при блокировке бота |
-| `habits.tasks.check_habit_reminders` | Периодический опрос (каждую минуту): ставит отправку для привычек, время которых наступило |
+| `habits.tasks.send_habit_reminder` | Отправляет напоминание, защита от дублей |
+| `habits.tasks.check_habit_reminders` | Периодический опрос каждую минуту |
 
-Текст напоминания формируется в `telegram_bot.services.format_reminder`, отправка — через
-`send_message` (временные ошибки Telegram вызывают повтор задачи через `autoretry_for`).
-
-### 💡 Почему используется Polling, а не Webhook?
-В текущей реализации выбран метод **Polling** (`dispatcher.start_polling`), так как это идеальное решение для локальной 
-разработки и тестирования. Он не требует публичного IP-адреса, настройки HTTPS-сертификатов и проброса 
-портов через `ngrok`. 
-
-В **production** окружении рекомендуется перейти на **Webhook** для снижения нагрузки на сервер и более быстрой 
-доставки сообщений (требуется настроенный домен и SSL). Текущая архитектура позволяет легко заменить polling на webhook
-без переписывания бизнес-логики.
+Бот работает в режиме **polling** (удобно для локального запуска и контейнера без внешнего домена/SSL).
 
 ---
 
 ## 🔐 Авторизация и права
 
-- Регистрация и получение токенов доступны без авторизации.
-- Пользователь работает **только со своими привычками** (фильтрация в `get_queryset` + проверка `IsOwner`).
-- Список публичных привычек открыт всем, **только на чтение** (создание/изменение/удаление запрещено).
-- В публичном виде скрыты `user`, `telegram_chat_id` и связи с приватными привычками.
+- Регистрация и JWT — без авторизации.
+- Пользователь работает только со своими привычками.
+- Публичный список открыт всем, только на чтение.
+- В публичном виде скрыты `user`, `telegram_chat_id` и связи.
 
 ---
 
 ## 🌐 CORS
 
-Настроен в `config/settings.py`:
-
-- `CORS_ALLOW_ALL_ORIGINS` — по умолчанию `False` (для production-безопасности). Разрешенные домены задаются явно через 
-`CORS_ALLOWED_ORIGINS`. Для локальной разработки можно временно включить в `.env`.
-- Авторизация идёт через заголовок `Authorization`, поэтому `CORS_ALLOW_CREDENTIALS = False`.
+`CORS_ALLOW_ALL_ORIGINS=False` по умолчанию; разрешённые домены — в `CORS_ALLOWED_ORIGINS`.
+Авторизация через `Authorization`, поэтому `CORS_ALLOW_CREDENTIALS = False`.
 
 ---
 
 ## 🧪 Тесты и качество
 
-В проекте **84 теста** (`APITestCase` + `TestCase` + `SimpleTestCase` + `IsolatedAsyncioTestCase`):
+В проекте **84 теста** (`APITestCase`, `TestCase`, `SimpleTestCase`, `IsolatedAsyncioTestCase`):
 
-| Файл | Тестов | Что покрыто |
-|---|---|---|
-| `habits/tests.py` | 57 | Валидаторы, модель, расчёт времени напоминания, задачи Celery, API, права, пагинация, публичный список, схема |
-| `users/tests.py` | 15 | Регистрация, JWT, профиль, менеджер пользователей, CORS-заголовки |
-| `telegram_bot/tests.py` | 12 | Отправка сообщений, статусы (`sent`/`blocked`/`failed`), форматирование, команда `/start`, команда `run_telegram_bot` |
+| Файл | Тестов |
+|---|---|
+| `habits/tests.py` | 57 |
+| `users/tests.py` | 15 |
+| `telegram_bot/tests.py` | 12 |
 
-Запуск и проверка:
+Запуск:
 
 ```bash
 flake8
@@ -191,34 +202,163 @@ coverage run manage.py test
 coverage report
 ```
 
-- `flake8` не должен выводить ничего.
-- Покрытие проекта (Coverage): 97%. Порог в 80% (fail_under = 80 в .coveragerc) с запасом пройден.
-- Скорость тестов: в тестовом режиме используется MD5PasswordHasher (см. config/settings.py), а также флаг --keepdb. 
-Все 84 теста пролетают за ~1.5 секунды.
-- В тестах **Telegram замокан** — реальные сообщения не отправляются.
+- `flake8` — без вывода.
+- Покрытие — **97%** (порог 80% в `.coveragerc`).
+- Telegram в тестах замокан.
 
 ---
 
 ## 🔧 Переменные окружения
 
-Все параметры описаны в `.env.template`, файл `.env` **не коммитится** в git.
+Все параметры — в `.env.template`; `.env` не коммитится.
 
 | Переменная | Назначение |
 |---|---|
-| `DJANGO_SECRET_KEY` | Секретный ключ Django (обязательно длинный, не дефолтный) |
-| `DJANGO_DEBUG` | Режим отладки (`True`/`False`) |
+| `DJANGO_SECRET_KEY` | Секретный ключ Django |
+| `DJANGO_DEBUG` | Режим отладки |
 | `DJANGO_ALLOWED_HOSTS` | Разрешённые хосты через запятую |
-| `DJANGO_TIME_ZONE` | Таймзона (по умолчанию `Europe/Moscow`) |
-| `LOG_LEVEL` | Уровень логирования (`INFO` и т.д.) |
-| `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_HOST` / `POSTGRES_PORT` | Параметры подключения к PostgreSQL |
-| `REDIS_URL` | Адрес Redis-брокера |
-| `CELERY_BROKER_URL` / `CELERY_RESULT_BACKEND` | Брокер и бэкенд результатов Celery |
-| `CELERY_TASK_ALWAYS_EAGER` | Если `True`, задачи выполняются синхронно (удобно для тестов) |
-| `TELEGRAM_BOT_TOKEN` | Токен бота от @BotFather |
-| `CORS_ALLOW_ALL_ORIGINS` | Разрешить все источники (`True`/`False`) |
-| `CORS_ALLOWED_ORIGINS` | Явный список разрешённых доменов |
-| `JWT_ACCESS_MINUTES` | Время жизни `access`-токена (минуты) |
-| `JWT_REFRESH_DAYS` | Время жизни `refresh`-токена (дни) |
+| `DJANGO_CSRF_TRUSTED_ORIGINS` | Доверенные origin для CSRF (например, `http://<IP>`) |
+| `DJANGO_TIME_ZONE` | Таймзона |
+| `LOG_LEVEL` | Уровень логирования |
+| `POSTGRES_*` | Подключение к PostgreSQL |
+| `REDIS_URL`, `CELERY_BROKER_URL`, `CELERY_RESULT_BACKEND` | Redis и Celery |
+| `CELERY_TASK_ALWAYS_EAGER` | Синхронный Celery для тестов |
+| `TELEGRAM_BOT_TOKEN` | Токен бота |
+| `CORS_ALLOW_ALL_ORIGINS`, `CORS_ALLOWED_ORIGINS` | CORS |
+| `JWT_ACCESS_MINUTES`, `JWT_REFRESH_DAYS` | Время жизни JWT |
+
+---
+
+## ⚙️ CI/CD (GitHub Actions)
+
+Workflow `.github/workflows/ci.yml` запускается при push в `main`, `develop`,
+`feature/docker-ci-cd` и при pull request в `develop`/`main`:
+
+1. **test** — PostgreSQL 16 service, `makemigrations --check`, 84 теста + coverage (порог 80%).
+2. **lint** — `flake8`.
+3. **build** — сборка Docker-образа; при push — публикация в
+   `ghcr.io/bumbiro/momentum:latest` и `ghcr.io/bumbiro/momentum:<sha>`.
+4. **deploy** — только при push в `develop` или `main`: SSH на сервер, обновление кода,
+   запись `.env` из секрета `ENV_FILE`, `docker compose pull && up -d --no-build`,
+   health-check `http://localhost/api/schema/`.
+
+**GitHub Secrets:**
+
+| Secret | Значение |
+|---|---|
+| `SSH_HOST` | Публичный IP сервера |
+| `SSH_USER` | Пользователь SSH (на Yandex Cloud Ubuntu обычно `ubuntu`) |
+| `SSH_KEY` | Приватный SSH-ключ целиком |
+| `ENV_FILE` | Полный production `.env` |
+
+---
+
+## 🚀 Деплой на сервер (Yandex Cloud)
+
+### 1. Виртуальная машина
+
+1. Активируйте **Yandex Cloud** (стартовый баланс 1000 ₽).
+2. Создайте ВМ:
+   - ОС: **Ubuntu 24.04 LTS**;
+   - 2 vCPU, 2 ГБ RAM, 20–30 ГБ SSD;
+   - публичный IP-адрес;
+   - SSH-ключ: вставьте публичный ключ (можно использовать `agro_deploy.pub`).
+3. В **Security Group** (сетевые настройки ВМ) разрешите входящие TCP-порты **22, 80, 443**,
+   исходящие — все. Привяжите группу к ВМ.
+4. Подключитесь:
+
+```powershell
+ssh -i "$env:USERPROFILE\.ssh\agro_deploy" ubuntu@IP_СЕРВЕРА
+```
+
+> Если в вашем образе пользователь другой (например, `yc-user`), используйте его и укажите
+> его же в `SSH_USER`.
+
+### 2. Подготовка сервера
+
+```bash
+sudo apt update && sudo apt upgrade -y
+sudo apt install -y ufw curl git nano
+
+sudo ufw default deny incoming
+sudo ufw default allow outgoing
+sudo ufw allow 22/tcp
+sudo ufw allow 80/tcp
+sudo ufw allow 443/tcp
+sudo ufw --force enable
+
+curl -fsSL https://get.docker.com | sudo sh
+sudo usermod -aG docker ubuntu
+```
+
+Выйдите из SSH (`exit`) и подключитесь заново, чтобы применилась группа `docker`.
+Проверьте:
+
+```bash
+docker --version
+docker compose version
+```
+
+### 3. Production `.env` для секрета `ENV_FILE`
+
+```env
+DJANGO_SECRET_KEY=длинная_случайная_строка_не_короче_32_символов
+DJANGO_DEBUG=False
+DJANGO_ALLOWED_HOSTS=IP_СЕРВЕРА,localhost,127.0.0.1
+DJANGO_CSRF_TRUSTED_ORIGINS=http://IP_СЕРВЕРА
+DJANGO_TIME_ZONE=Europe/Moscow
+LOG_LEVEL=INFO
+
+POSTGRES_DB=habits
+POSTGRES_USER=habits
+POSTGRES_PASSWORD=сложный_пароль
+POSTGRES_HOST=db
+POSTGRES_PORT=5432
+
+REDIS_URL=redis://redis:6379/0
+CELERY_BROKER_URL=redis://redis:6379/0
+CELERY_RESULT_BACKEND=redis://redis:6379/1
+CELERY_TASK_ALWAYS_EAGER=False
+
+TELEGRAM_BOT_TOKEN=реальный_токен_бота
+
+CORS_ALLOW_ALL_ORIGINS=False
+CORS_ALLOWED_ORIGINS=http://IP_СЕРВЕРА,http://localhost:3000,http://127.0.0.1:3000
+
+JWT_ACCESS_MINUTES=30
+JWT_REFRESH_DAYS=7
+```
+
+### 4. Деплой и проверка
+
+После merge PR в `develop` или `main` workflow автоматически соберёт образ,
+запушит его в GHCR и задеплоит проект в `~/momentum` на сервере.
+Push в ветки `feature/*` запускает только проверки и сборку без деплоя.
+
+Проверка:
+
+```powershell
+curl http://IP_СЕРВЕРА/api/schema/
+```
+
+В браузере:
+- `http://IP_СЕРВЕРА/api/docs/`
+- `http://IP_СЕРВЕРА/api/redoc/`
+- `http://IP_СЕРВЕРА/admin/`
+
+Создание суперпользователя на сервере:
+
+```bash
+ssh -i "$env:USERPROFILE\.ssh\agro_deploy" ubuntu@IP_СЕРВЕРА
+cd ~/momentum
+docker compose exec web python manage.py createsuperuser
+```
+
+### 5. Экономия средств
+
+Виртуальная машина Yandex Cloud тарифицируется посуточно (до ~100 ₽/сутки). Пока наставник
+проверяет работу — не останавливайте ВМ. После полного утверждения **остановите или удалите
+ВМ в консоли Yandex Cloud**, чтобы не расходовать стартовый баланс 1000 ₽.
 
 ---
 
@@ -228,56 +368,33 @@ coverage report
 Momentum/
 ├── .github/
 │   └── workflows/
-│       └── ci.yml           # CI: PostgreSQL, flake8, тесты, покрытие
-├── config/                  # Настройки, Celery, WSGI/ASGI, документация
-│   ├── __init__.py          # Подключение Celery
-│   ├── celery.py            # Инстанс Celery
-│   ├── settings.py          # Все настройки + чтение .env
-│   ├── urls.py              # Маршруты API + /api/docs/, /api/redoc/, /api/schema/
+│       └── ci.yml               # CI/CD: test → lint → build → deploy
+├── config/                      # Настройки, Celery, WSGI/ASGI, документация
+│   ├── __init__.py
+│   ├── celery.py
+│   ├── settings.py
+│   ├── urls.py
 │   ├── asgi.py
 │   └── wsgi.py
-├── users/                   # Пользователи, регистрация, JWT, профиль
-│   ├── migrations/
-│   ├── admin.py
-│   ├── apps.py
-│   ├── models.py            # User (авторизация по email)
-│   ├── serializers.py       # RegisterSerializer, UserProfileSerializer
-│   ├── tests.py             # 15 тестов (регистрация, JWT, CORS)
-│   ├── urls.py
-│   └── views.py             # RegisterView, MeView
-├── habits/                  # Привычки: модель, API, валидаторы, Celery-задачи
-│   ├── migrations/
-│   ├── admin.py
-│   ├── apps.py
-│   ├── models.py            # Habit + индексы + CheckConstraint
-│   ├── pagination.py        # HabitPagination (limit/offset, 5 по умолчанию)
-│   ├── permissions.py       # IsOwner
-│   ├── serializers.py       # HabitSerializer, PublicHabitSerializer
-│   ├── services.py          # Расчёт времени напоминания, планирование задач
-│   ├── tasks.py             # send_habit_reminder, check_habit_reminders
-│   ├── tests.py             # 57 тестов (API, валидаторы, задачи Celery)
-│   ├── urls.py
-│   ├── validators.py        # Бизнес-правила привычек
-│   └── views.py             # HabitViewSet, PublicHabitListView
-├── telegram_bot/            # Telegram-бот и сервис отправки сообщений
-│   ├── management/
-│   │   └── commands/
-│   │       └── run_telegram_bot.py
-│   ├── __init__.py
-│   ├── bot.py               # Обработчик /start
-│   ├── services.py          # send_message, format_reminder, SendStatus
-│   └── tests.py             # 12 тестов (отправка, статусы, /start)
-├── htmlcov/                 # HTML-отчёт покрытия
-├── .coveragerc              # Порог покрытия 80%
-├── .env.template            # Шаблон переменных окружения
-├── .flake8                  # Настройки линтера
+├── users/                       # Пользователи, регистрация, JWT, профиль
+├── habits/                      # Привычки, API, валидаторы, Celery-задачи
+├── telegram_bot/                # Telegram-бот (aiogram) и сервис отправки
+├── nginx/
+│   └── momentum.conf            # Reverse proxy + /static/ + /media/
+├── htmlcov/                     # HTML-отчёт покрытия
+├── .coveragerc
+├── .dockerignore
+├── .env.template
+├── .flake8
 ├── .gitignore
-├── coverage.txt             # Текстовый отчёт покрытия
-├── docker-compose.yml       # PostgreSQL и Redis
+├── coverage.txt
+├── Dockerfile                   # Python 3.12 + Gunicorn
+├── docker-compose.yml           # db, redis, migrate, web, bot, celery_worker, celery_beat, nginx
 ├── manage.py
 ├── README.md
 └── requirements.txt
 ```
+
 ---
 
 ## 👨‍🌾 Об авторе
@@ -285,7 +402,7 @@ Momentum/
 Александр **(BUMbiro)** — студент курса **Python-разработки**.
 Проект создан в рамках курсовой работы по **Django REST Framework**.
 
-**Стек:** Django · DRF · SimpleJWT · Celery · Redis · aiogram · PostgreSQL · drf-spectacular · Pillow
+**Стек:** Django · DRF · SimpleJWT · Celery · Redis · aiogram · PostgreSQL · drf-spectacular · Pillow · Docker · Nginx
 
 ---
 

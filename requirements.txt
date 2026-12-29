@@ -2,6 +2,7 @@ Django==5.2.8
 djangorestframework==3.16.1
 djangorestframework-simplejwt==5.5.1
 drf-spectacular==0.28.0
+drf-spectacular-sidecar==2026.10.1
 django-cors-headers==4.7.0
 psycopg[binary]==3.2.9
 celery==5.5.3
@@ -9,6 +10,7 @@ redis==5.2.1
 aiogram==3.20.0
 Pillow==11.3.0
 python-dotenv==1.1.1
+gunicorn==23.0.0
 
 # Разработка и CI
 flake8==7.1.1
